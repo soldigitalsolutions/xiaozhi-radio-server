@@ -1,10 +1,11 @@
 import subprocess
-from flask import Flask, Response, abort
+from flask import Flask, Response, abort, jsonify
 
 app = Flask(__name__)
 
-# Catálogo de emisoras: puedes agregar más siguiendo este mismo formato
+# Catálogo de emisoras: claves en formato slug (sin tildes ni espacios) para URLs limpias
 RADIOS = {
+    # --- Emisoras originales ---
     "olimpica-barranquilla": (
         "https://master.letio.com/io/?gs=9102&type=live.mp3"
     ),
@@ -24,56 +25,90 @@ RADIOS = {
         "https://stream.zeno.fm/a3y646rxcfhvv"
     ),
     "besame-barranquilla": (
-	    "https://playerservices.streamtheworld.com/api/livestream-redirect/BESAME_BARRANQUILLA_SC"
+        "https://playerservices.streamtheworld.com/api/livestream-redirect/BESAME_BARRANQUILLA_SC"
     ),
-    # "nombre-de-otra-emisora": "https://url-de-la-radio.mp3",
+
+    # --- Nuevas emisoras integradas ---
+    "reggaeton-92-3": (
+        "https://streampanel.online/8495/stream"
+    ),
+    "mix-barranquilla": (
+        "https://playerservices.streamtheworld.com/api/livestream-redirect/MIX_BARRANQUILLAAAC.aac?dist=oro_web"
+    ),
+    "la-kalle": (
+        "https://playerservices.streamtheworld.com/api/livestream-redirect/LA_KALLE.mp3"
+    ),
+    "radio-tiempo-barranquilla": (
+        "https://radio.garden/api/ara/content/listen/bQueuUi0/channel.mp3?1721304580410"
+    ),
+    "dj-mixes-club": (
+        "https://radio.djmixes.club/listen/djmixesclub/radio.mp3"
+    ),
+    "80s-90s-super-pop-hits": (
+        "https://s4.myradiostream.com:7344/listen.mp3"
+    ),
+    "radio-pasion-cristiana": (
+        "https://stream.zeno.fm/ff5at146ctzuv"
+    ),
+    "himnos-cristianos-del-ayer": (
+        "https://stream.zeno.fm/vkancadp2v8uv"
+    ),
 }
 
 
 @app.route("/")
 def index():
-  return (
-      "Servidor Relay de Radio Activo. Usa /stream/nombre-de-la-emisora"
-  )
+    return (
+        f"Servidor Relay de Radio Activo ({len(RADIOS)} emisoras disponibles). "
+        "Usa /stream/<radio_id> o consulta /stations"
+    )
+
+
+@app.route("/stations")
+def list_stations():
+    """Endpoint auxiliar para consultar el catálogo de IDs disponibles."""
+    return jsonify({
+        "total": len(RADIOS),
+        "stations": list(RADIOS.keys())
+    })
 
 
 @app.route("/stream/<radio_id>")
 def stream(radio_id):
-  # Verificamos si la emisora existe en la lista
-  if radio_id not in RADIOS:
-    return abort(404, description="Emisora no encontrada")
+    if radio_id not in RADIOS:
+        return abort(404, description="Emisora no encontrada")
 
-  radio_url = RADIOS[radio_id]
+    radio_url = RADIOS[radio_id]
 
-  def generate():
-    cmd = [
-        "ffmpeg",
-        "-i",
-        radio_url,
-        "-acodec",
-        "libopus",
-        "-b:a",
-        "48k",
-        "-ac",
-        "1",
-        "-f",
-        "ogg",
-        "pipe:1",
-    ]
-    process = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-    )
-    try:
-      while True:
-        chunk = process.stdout.read(4096)
-        if not chunk:
-          break
-        yield chunk
-    finally:
-      process.terminate()
+    def generate():
+        cmd = [
+            "ffmpeg",
+            "-reconnect", "1",
+            "-reconnect_streamed", "1",
+            "-reconnect_delay_max", "5",
+            "-fflags", "nobuffer",
+            "-i", radio_url,
+            "-acodec", "libopus",
+            "-b:a", "48k",
+            "-ac", "1",
+            "-application", "audio",
+            "-f", "ogg",
+            "pipe:1",
+        ]
+        process = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+        try:
+            while True:
+                chunk = process.stdout.read(4096)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            process.terminate()
 
-  return Response(generate(), mimetype="audio/ogg")
+    return Response(generate(), mimetype="audio/ogg")
 
 
 if __name__ == "__main__":
-  app.run(host="0.0.0.0", port=10000)
+    app.run(host="0.0.0.0", port=10000)
