@@ -1,84 +1,76 @@
+import sqlite3
 import subprocess
 from flask import Flask, Response, abort, jsonify
+from init_db import initialize_database
 
 app = Flask(__name__)
+DB_PATH = "radio.db"  # ((DB_PATH: ruta del archivo de base de datos))
+initialize_database()  # ((Asegura que radio.db y sus tablas existan al iniciar en local o en la nube))
 
-# Catálogo de emisoras: claves en formato slug (sin tildes ni espacios) para URLs limpias
-RADIOS = {
-    # --- Emisoras originales ---
-    "olimpica-barranquilla": (
-        "https://master.letio.com/io/?gs=9102&type=live.mp3"
-    ),
-    "la-reina": (
-        "https://playerservices.streamtheworld.com/api/livestream-redirect/RNA_BARRANQUILLAAAC.aac"
-    ),
-    "amor-solo-pop": (
-        "https://playerservices.streamtheworld.com/api/livestream-redirect/ACIR03_s01AAC.aac"
-    ),
-    "exitos-en-ingles": (
-        "https://playerservices.streamtheworld.com/api/livestream-redirect/ACIR31_s01AAC.aac"
-    ),
-    "disney-radio-republica-dominicana": (
-        "https://stream.zeno.fm/zky9fvlfkootv"
-    ),
-    "radio-cristiana-colombia": (
-        "https://stream.zeno.fm/a3y646rxcfhvv"
-    ),
-    "besame-barranquilla": (
-        "https://playerservices.streamtheworld.com/api/livestream-redirect/BESAME_BARRANQUILLA_SC"
-    ),
 
-    # --- Nuevas emisoras integradas ---
-    "reggaeton-92-3": (
-        "https://streampanel.online/8495/stream"
-    ),
-    "mix-barranquilla": (
-        "https://playerservices.streamtheworld.com/api/livestream-redirect/MIX_BARRANQUILLAAAC.aac?dist=oro_web"
-    ),
-    "la-kalle": (
-        "https://playerservices.streamtheworld.com/api/livestream-redirect/LA_KALLE.mp3"
-    ),
-    "radio-tiempo-barranquilla": (
-        "https://radio.garden/api/ara/content/listen/bQueuUi0/channel.mp3?1721304580410"
-    ),
-    "dj-mixes-club": (
-        "https://radio.djmixes.club/listen/djmixesclub/radio.mp3"
-    ),
-    "80s-90s-super-pop-hits": (
-        "https://s4.myradiostream.com:7344/listen.mp3"
-    ),
-    "radio-pasion-cristiana": (
-        "https://stream.zeno.fm/ff5at146ctzuv"
-    ),
-    "himnos-cristianos-del-ayer": (
-        "https://stream.zeno.fm/vkancadp2v8uv"
-    ),
-}
+def get_db_connection():
+    """Abre una conexión segura a SQLite y permite leer columnas por nombre."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row  # ((Row: permite acceder a fila["slug"] en vez de fila[0]))
+    return conn
 
 
 @app.route("/")
 def index():
+    conn = get_db_connection()
+    total_activas = conn.execute(
+        "SELECT COUNT(*) FROM stations WHERE is_active = 1"
+    ).fetchone()[0]  # ((fetchone()[0]: extrae el primer valor numérico de la consulta))
+    conn.close()
     return (
-        f"Servidor Relay de Radio Activo ({len(RADIOS)} emisoras disponibles). "
+        f"Servidor Relay de Radio Activo ({total_activas} emisoras activas en DB). "
         "Usa /stream/<radio_id> o consulta /stations"
     )
 
 
 @app.route("/stations")
 def list_stations():
-    """Endpoint auxiliar para consultar el catálogo de IDs disponibles."""
+    """Devuelve únicamente las emisoras marcadas como activas en la base de datos."""
+    conn = get_db_connection()
+    filas = conn.execute(
+        "SELECT slug FROM stations WHERE is_active = 1 ORDER BY id ASC"
+    ).fetchall()  # ((ORDER BY id ASC: ordena los resultados de menor a mayor ID))
+    conn.close()
+
+    emisoras_activas = [fila["slug"] for fila in filas]
     return jsonify({
-        "total": len(RADIOS),
-        "stations": list(RADIOS.keys())
+        "total": len(emisoras_activas),
+        "stations": emisoras_activas
     })
 
 
 @app.route("/stream/<radio_id>")
 def stream(radio_id):
-    if radio_id not in RADIOS:
-        return abort(404, description="Emisora no encontrada")
+    conn = get_db_connection()
+    emisora = conn.execute(
+        "SELECT stream_url, is_active FROM stations WHERE slug = ?",
+        (radio_id,)
+    ).fetchone()
 
-    radio_url = RADIOS[radio_id]
+    # Validamos si no existe o si el auditor QA la marcó como caída (is_active == 0)
+    if emisora is None or emisora["is_active"] == 0:
+        conn.execute(
+            "INSERT INTO play_logs (station_slug, status) VALUES (?, ?)",
+            (radio_id, "UNAVAILABLE")
+        )
+        conn.commit()
+        conn.close()
+        return abort(404, description="Emisora no encontrada o fuera de línea")
+
+    # Registramos en telemetría que el cliente inició reproducción
+    conn.execute(
+        "INSERT INTO play_logs (station_slug, status) VALUES (?, ?)",
+        (radio_id, "PLAYING")
+    )
+    conn.commit()
+    conn.close()
+
+    radio_url = emisora["stream_url"]
 
     def generate():
         cmd = [
