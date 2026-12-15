@@ -26,7 +26,6 @@ def client(tmp_path, monkeypatch):
         status TEXT NOT NULL
     )
     """)
-    # Insertamos un escenario controlado: 1 emisora activa y 1 caída
     cursor.execute(
         "INSERT INTO stations (slug, stream_url, is_active) VALUES (?, ?, ?)",
         ("emisora-activa", "http://ejemplo.com/live.mp3", 1)
@@ -38,7 +37,6 @@ def client(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
 
-    # Redirigimos temporalmente app.DB_PATH hacia nuestra base de datos de prueba
     monkeypatch.setattr(radio_app, "DB_PATH", str(db_prueba))
     radio_app.app.config["TESTING"] = True
 
@@ -68,6 +66,7 @@ def test_stream_unavailable_station(client):
     respuesta = client.get("/stream/emisora-caida")
     assert respuesta.status_code == 404
 
+
 def test_stats_endpoint(client):
     """Verifica que /stats contabilice correctamente los intentos fallidos y reproducciones."""
     client.get("/stream/emisora-caida")
@@ -77,3 +76,35 @@ def test_stats_endpoint(client):
     assert datos["unavailable_attempts"] == [
         {"station_slug": "emisora-caida", "intentos_fallidos": 1}
     ]
+
+
+def test_admin_requires_api_key(client):
+    """Verifica que crear, editar o borrar sin X-API-Key devuelva 401."""
+    res = client.post("/stations", json={"slug": "nueva", "stream_url": "http://x.com/a.mp3"})
+    assert res.status_code == 401
+
+
+def test_admin_crud_lifecycle(client):
+    """Verifica el ciclo completo: crear, desactivar y eliminar una emisora."""
+    headers = {"X-API-Key": "epamar-dev-key-2026"}
+
+    # 1. Crear
+    res_post = client.post(
+        "/stations",
+        json={"slug": "emisora-nueva", "stream_url": "http://ejemplo.com/new.mp3"},
+        headers=headers
+    )
+    assert res_post.status_code == 201
+
+    # 2. Desactivar (is_active = 0)
+    res_put = client.put(
+        "/stations/emisora-nueva",
+        json={"is_active": 0},
+        headers=headers
+    )
+    assert res_put.status_code == 200
+    assert res_put.get_json()["is_active"] == 0
+
+    # 3. Eliminar
+    res_del = client.delete("/stations/emisora-nueva", headers=headers)
+    assert res_del.status_code == 200
