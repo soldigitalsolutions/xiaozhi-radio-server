@@ -3,4 +3,4 @@ __pycache__/
 *.db
 *.bak
 .env
-.pytest_cache/
+.pytest_cache/.env

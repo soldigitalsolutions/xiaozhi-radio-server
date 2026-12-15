@@ -1,20 +1,18 @@
 import os
 import sqlite3
 import subprocess
-from flask import Flask, Response, abort, jsonify, request
+from flask import Flask, Response, abort, jsonify, render_template, request
+from database import get_db_connection
 from init_db import initialize_database
 
 app = Flask(__name__)
-DB_PATH = "radio.db"
+DB_PATH = None  # Usado por pytest para inyectar una base temporal aislada
 ADMIN_API_KEY = os.environ.get("ADMIN_API_KEY", "epamar-dev-key-2026")
 initialize_database()
 
 
-def get_db_connection():
-    """Abre una conexión segura a SQLite y permite leer columnas por nombre."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+def open_db():
+    return get_db_connection(force_local_path=DB_PATH)
 
 
 def verificar_api_key():
@@ -26,21 +24,39 @@ def verificar_api_key():
 
 @app.route("/")
 def index():
-    conn = get_db_connection()
+    conn = open_db()
     total_activas = conn.execute(
         "SELECT COUNT(*) FROM stations WHERE is_active = 1"
     ).fetchone()[0]
     conn.close()
     return (
         f"Servidor Relay de Radio Activo ({total_activas} emisoras activas en DB). "
-        "Usa /stream/<radio_id> o consulta /stations"
+        "Usa /stream/<radio_id>, /stations o /admin"
     )
+
+
+@app.route("/admin")
+def admin_ui():
+    """Interfaz web visual para gestionar emisoras sin tocar código."""
+    return render_template("admin.html")
+
+
+@app.route("/admin/stations", methods=["GET"])
+def admin_list_stations():
+    """Lista todas las emisoras (activas e inactivas) con sus URLs para el panel."""
+    verificar_api_key()
+    conn = open_db()
+    filas = conn.execute(
+        "SELECT id, slug, stream_url, is_active FROM stations ORDER BY id ASC"
+    ).fetchall()
+    conn.close()
+    return jsonify({"stations": [dict(fila) for fila in filas]})
 
 
 @app.route("/stations", methods=["GET"])
 def list_stations():
     """Devuelve únicamente las emisoras marcadas como activas en la base de datos."""
-    conn = get_db_connection()
+    conn = open_db()
     filas = conn.execute(
         "SELECT slug FROM stations WHERE is_active = 1 ORDER BY id ASC"
     ).fetchall()
@@ -64,7 +80,7 @@ def create_station():
     if not slug or not stream_url:
         abort(400, description="Los campos 'slug' y 'stream_url' son obligatorios")
 
-    conn = get_db_connection()
+    conn = open_db()
     try:
         conn.execute(
             "INSERT INTO stations (slug, stream_url, is_active) VALUES (?, ?, 1)",
@@ -85,7 +101,7 @@ def update_station(radio_id):
     verificar_api_key()
     datos = request.get_json(silent=True) or {}
 
-    conn = get_db_connection()
+    conn = open_db()
     emisora = conn.execute(
         "SELECT id, stream_url, is_active FROM stations WHERE slug = ?",
         (radio_id,)
@@ -117,7 +133,7 @@ def update_station(radio_id):
 def delete_station(radio_id):
     """Elimina permanentemente una emisora (requiere X-API-Key)."""
     verificar_api_key()
-    conn = get_db_connection()
+    conn = open_db()
     cursor = conn.execute("DELETE FROM stations WHERE slug = ?", (radio_id,))
     conn.commit()
     filas_borradas = cursor.rowcount
@@ -131,7 +147,7 @@ def delete_station(radio_id):
 
 @app.route("/stream/<radio_id>")
 def stream(radio_id):
-    conn = get_db_connection()
+    conn = open_db()
     emisora = conn.execute(
         "SELECT stream_url, is_active FROM stations WHERE slug = ?",
         (radio_id,)
@@ -188,7 +204,7 @@ def stream(radio_id):
 @app.route("/stats")
 def stats():
     """Devuelve métricas de reproducción acumuladas desde la tabla play_logs."""
-    conn = get_db_connection()
+    conn = open_db()
     top_emisoras = conn.execute("""
         SELECT station_slug, COUNT(*) as reproducciones
         FROM play_logs

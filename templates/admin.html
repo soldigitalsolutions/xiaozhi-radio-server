@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xiaozhi Radio — Panel de Administración</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --off: #ef4444; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+    p.sub { color: var(--muted); margin-top: 0; margin-bottom: 1.5rem; font-size: 0.9rem; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    input { background: #0f172a; border: 1px solid #334155; color: var(--text); padding: 10px 12px; border-radius: 8px; font-size: 0.95rem; flex: 1; min-width: 180px; }
+    button { background: var(--accent); color: #0f172a; font-weight: 600; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 0.9rem; }
+    button:hover { opacity: 0.9; }
+    button.btn-ok { background: var(--ok); color: #052e16; }
+    button.btn-off { background: #f59e0b; color: #451a03; }
+    button.btn-del { background: var(--off); color: #fff; }
+    button.btn-edit { background: #64748b; color: #fff; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #334155; font-size: 0.9rem; }
+    th { color: var(--muted); font-weight: 600; }
+    .url-cell { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: monospace; font-size: 0.82rem; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .badge-on { background: rgba(34,197,94,0.2); color: var(--ok); }
+    .badge-off { background: rgba(239,68,68,0.2); color: var(--off); }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    #status-msg { margin-top: 10px; font-size: 0.9rem; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📻 Xiaozhi Radio — Gestor de Emisoras</h1>
+    <p class="sub">Persistencia en la nube (Turso) • Cambios en tiempo real sin reiniciar el servidor</p>
+
+    <div class="card">
+      <div class="row">
+        <input type="password" id="apiKeyInput" placeholder="Ingresa tu ADMIN_API_KEY..." />
+        <button onclick="cargarEmisoras()">Conectar y Cargar</button>
+      </div>
+      <div id="status-msg"></div>
+    </div>
+
+    <div class="card" id="panel-crud" style="display:none;">
+      <h3 style="margin-top:0;">➕ Agregar Nueva Emisora</h3>
+      <div class="row">
+        <input type="text" id="newSlug" placeholder="Slug (ej: tropicana-barranquilla)" />
+        <input type="url" id="newUrl" placeholder="URL del stream (https://...)" />
+        <button onclick="agregarEmisora()">Agregar Emisora</button>
+      </div>
+
+      <h3 style="margin-top:24px;">📋 Catálogo Completo (<span id="count-total">0</span>)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Emisora (Slug)</th>
+              <th>URL de Audio</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="stations-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const keyInput = document.getElementById("apiKeyInput");
+    const savedKey = localStorage.getItem("xiaozhi_admin_key");
+    if (savedKey) keyInput.value = savedKey;
+
+    function getHeaders() {
+      return { "Content-Type": "application/json", "X-API-Key": keyInput.value.trim() };
+    }
+
+    function setMsg(text, isError = false) {
+      const el = document.getElementById("status-msg");
+      el.style.color = isError ? "#ef4444" : "#38bdf8";
+      el.textContent = text;
+    }
+
+    async function cargarEmisoras() {
+      const key = keyInput.value.trim();
+      if (!key) return setMsg("Por favor ingresa tu ADMIN_API_KEY.", true);
+      localStorage.setItem("xiaozhi_admin_key", key);
+
+      const res = await fetch("/admin/stations", { headers: getHeaders() });
+      if (!res.ok) {
+        document.getElementById("panel-crud").style.display = "none";
+        return setMsg("Clave inválida o no autorizada (401).", true);
+      }
+
+      const data = await res.json();
+      setMsg("✅ Conectado correctamente.");
+      document.getElementById("panel-crud").style.display = "block";
+      document.getElementById("count-total").textContent = data.stations.length;
+
+      const tbody = document.getElementById("stations-body");
+      tbody.innerHTML = "";
+      data.stations.forEach(st => {
+        const activa = st.is_active === 1;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><strong>${st.slug}</strong></td>
+          <td class="url-cell" title="${st.stream_url}">${st.stream_url}</td>
+          <td><span class="badge ${activa ? 'badge-on' : 'badge-off'}">${activa ? 'ACTIVA' : 'INACTIVA'}</span></td>
+          <td class="actions">
+            <button class="${activa ? 'btn-off' : 'btn-ok'}" onclick="toggleEstado('${st.slug}', ${activa ? 0 : 1})">
+              ${activa ? 'Desactivar' : 'Activar'}
+            </button>
+            <button class="btn-edit" onclick="editarUrl('${st.slug}', '${st.stream_url}')">Editar URL</button>
+            <button class="btn-del" onclick="eliminarEmisora('${st.slug}')">Eliminar</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function agregarEmisora() {
+      const slug = document.getElementById("newSlug").value.trim().toLowerCase();
+      const stream_url = document.getElementById("newUrl").value.trim();
+      if (!slug || !stream_url) return setMsg("Completa el slug y la URL.", true);
+
+      const res = await fetch("/stations", {
+        method: "POST",
+        headers: getHeaders(),
+        body: JSON.stringify({ slug, stream_url })
+      });
+      if (!res.ok) return setMsg("Error al crear emisora (verifica si el slug ya existe).", true);
+      document.getElementById("newSlug").value = "";
+      document.getElementById("newUrl").value = "";
+      cargarEmisoras();
+    }
+
+    async function toggleEstado(slug, nuevoEstado) {
+      await fetch(`/stations/${slug}`, {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify({ is_active: nuevoEstado })
+      });
+      cargarEmisoras();
+    }
+
+    async function editarUrl(slug, urlActual) {
+      const nuevaUrl = prompt(`Nueva URL para ${slug}:`, urlActual);
+      if (!nuevaUrl || nuevaUrl.trim() === urlActual) return;
+      await fetch(`/stations/${slug}`, {
+        method: "PUT",
+        headers: getHeaders(),
+        body: JSON.stringify({ stream_url: nuevaUrl.trim() })
+      });
+      cargarEmisoras();
+    }
+
+    async function eliminarEmisora(slug) {
+      if (!confirm(`¿Seguro que deseas eliminar '${slug}' permanentemente?`)) return;
+      await fetch(`/stations/${slug}`, { method: "DELETE", headers: getHeaders() });
+      cargarEmisoras();
+    }
+
+    if (savedKey) cargarEmisoras();
+  </script>
+</body>
+</html>
