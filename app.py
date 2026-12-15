@@ -101,6 +101,30 @@ def stream(radio_id):
 
     return Response(generate(), mimetype="audio/ogg")
 
+@app.route("/stats")
+def stats():
+    """Devuelve métricas de reproducción acumuladas desde la tabla play_logs."""
+    conn = get_db_connection()
+    top_emisoras = conn.execute("""
+        SELECT station_slug, COUNT(*) as reproducciones
+        FROM play_logs
+        WHERE status = 'PLAYING'
+        GROUP BY station_slug
+        ORDER BY reproducciones DESC
+    """).fetchall()
 
+    errores = conn.execute("""
+        SELECT station_slug, COUNT(*) as intentos_fallidos
+        FROM play_logs
+        WHERE status = 'UNAVAILABLE'
+        GROUP BY station_slug
+        ORDER BY intentos_fallidos DESC
+    """).fetchall()
+    conn.close()
+
+    return jsonify({
+        "top_played": [dict(fila) for fila in top_emisoras],
+        "unavailable_attempts": [dict(fila) for fila in errores]
+    })
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)

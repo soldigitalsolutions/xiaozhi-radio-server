@@ -67,3 +67,13 @@ def test_stream_unavailable_station(client):
     """Verifica que pedir una emisora caída devuelva 404 y registre el log."""
     respuesta = client.get("/stream/emisora-caida")
     assert respuesta.status_code == 404
+
+def test_stats_endpoint(client):
+    """Verifica que /stats contabilice correctamente los intentos fallidos y reproducciones."""
+    client.get("/stream/emisora-caida")
+    respuesta = client.get("/stats")
+    assert respuesta.status_code == 200
+    datos = respuesta.get_json()
+    assert datos["unavailable_attempts"] == [
+        {"station_slug": "emisora-caida", "intentos_fallidos": 1}
+    ]
