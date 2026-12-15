@@ -1,18 +1,27 @@
+import os
 import sqlite3
 import subprocess
-from flask import Flask, Response, abort, jsonify
+from flask import Flask, Response, abort, jsonify, request
 from init_db import initialize_database
 
 app = Flask(__name__)
-DB_PATH = "radio.db"  # ((DB_PATH: ruta del archivo de base de datos))
-initialize_database()  # ((Asegura que radio.db y sus tablas existan al iniciar en local o en la nube))
+DB_PATH = "radio.db"
+ADMIN_API_KEY = os.environ.get("ADMIN_API_KEY", "epamar-dev-key-2026")
+initialize_database()
 
 
 def get_db_connection():
     """Abre una conexión segura a SQLite y permite leer columnas por nombre."""
     conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row  # ((Row: permite acceder a fila["slug"] en vez de fila[0]))
+    conn.row_factory = sqlite3.Row
     return conn
+
+
+def verificar_api_key():
+    """Valida que la petición incluya el header X-API-Key correcto."""
+    clave_recibida = request.headers.get("X-API-Key")
+    if not clave_recibida or clave_recibida != ADMIN_API_KEY:
+        abort(401, description="No autorizado: X-API-Key inválida o ausente")
 
 
 @app.route("/")
@@ -20,7 +29,7 @@ def index():
     conn = get_db_connection()
     total_activas = conn.execute(
         "SELECT COUNT(*) FROM stations WHERE is_active = 1"
-    ).fetchone()[0]  # ((fetchone()[0]: extrae el primer valor numérico de la consulta))
+    ).fetchone()[0]
     conn.close()
     return (
         f"Servidor Relay de Radio Activo ({total_activas} emisoras activas en DB). "
@@ -28,13 +37,13 @@ def index():
     )
 
 
-@app.route("/stations")
+@app.route("/stations", methods=["GET"])
 def list_stations():
     """Devuelve únicamente las emisoras marcadas como activas en la base de datos."""
     conn = get_db_connection()
     filas = conn.execute(
         "SELECT slug FROM stations WHERE is_active = 1 ORDER BY id ASC"
-    ).fetchall()  # ((ORDER BY id ASC: ordena los resultados de menor a mayor ID))
+    ).fetchall()
     conn.close()
 
     emisoras_activas = [fila["slug"] for fila in filas]
@@ -42,6 +51,82 @@ def list_stations():
         "total": len(emisoras_activas),
         "stations": emisoras_activas
     })
+
+
+@app.route("/stations", methods=["POST"])
+def create_station():
+    """Agrega una nueva emisora a la base de datos (requiere X-API-Key)."""
+    verificar_api_key()
+    datos = request.get_json(silent=True) or {}
+    slug = (datos.get("slug") or "").strip().lower()
+    stream_url = (datos.get("stream_url") or "").strip()
+
+    if not slug or not stream_url:
+        abort(400, description="Los campos 'slug' y 'stream_url' son obligatorios")
+
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "INSERT INTO stations (slug, stream_url, is_active) VALUES (?, ?, 1)",
+            (slug, stream_url)
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        abort(409, description=f"La emisora '{slug}' ya existe")
+    conn.close()
+
+    return jsonify({"message": "Emisora creada", "slug": slug}), 201
+
+
+@app.route("/stations/<radio_id>", methods=["PUT"])
+def update_station(radio_id):
+    """Actualiza la URL o el estado (is_active) de una emisora (requiere X-API-Key)."""
+    verificar_api_key()
+    datos = request.get_json(silent=True) or {}
+
+    conn = get_db_connection()
+    emisora = conn.execute(
+        "SELECT id, stream_url, is_active FROM stations WHERE slug = ?",
+        (radio_id,)
+    ).fetchone()
+
+    if emisora is None:
+        conn.close()
+        abort(404, description="Emisora no encontrada")
+
+    nueva_url = (datos.get("stream_url") or emisora["stream_url"]).strip()
+    nuevo_estado = datos.get("is_active", emisora["is_active"])
+
+    conn.execute(
+        "UPDATE stations SET stream_url = ?, is_active = ? WHERE slug = ?",
+        (nueva_url, int(bool(nuevo_estado)), radio_id)
+    )
+    conn.commit()
+    conn.close()
+
+    return jsonify({
+        "message": "Emisora actualizada",
+        "slug": radio_id,
+        "stream_url": nueva_url,
+        "is_active": int(bool(nuevo_estado))
+    })
+
+
+@app.route("/stations/<radio_id>", methods=["DELETE"])
+def delete_station(radio_id):
+    """Elimina permanentemente una emisora (requiere X-API-Key)."""
+    verificar_api_key()
+    conn = get_db_connection()
+    cursor = conn.execute("DELETE FROM stations WHERE slug = ?", (radio_id,))
+    conn.commit()
+    filas_borradas = cursor.rowcount
+    conn.close()
+
+    if filas_borradas == 0:
+        abort(404, description="Emisora no encontrada")
+
+    return jsonify({"message": f"Emisora '{radio_id}' eliminada"})
 
 
 @app.route("/stream/<radio_id>")
@@ -52,7 +137,6 @@ def stream(radio_id):
         (radio_id,)
     ).fetchone()
 
-    # Validamos si no existe o si el auditor QA la marcó como caída (is_active == 0)
     if emisora is None or emisora["is_active"] == 0:
         conn.execute(
             "INSERT INTO play_logs (station_slug, status) VALUES (?, ?)",
@@ -62,7 +146,6 @@ def stream(radio_id):
         conn.close()
         return abort(404, description="Emisora no encontrada o fuera de línea")
 
-    # Registramos en telemetría que el cliente inició reproducción
     conn.execute(
         "INSERT INTO play_logs (station_slug, status) VALUES (?, ?)",
         (radio_id, "PLAYING")
@@ -101,6 +184,7 @@ def stream(radio_id):
 
     return Response(generate(), mimetype="audio/ogg")
 
+
 @app.route("/stats")
 def stats():
     """Devuelve métricas de reproducción acumuladas desde la tabla play_logs."""
@@ -126,5 +210,7 @@ def stats():
         "top_played": [dict(fila) for fila in top_emisoras],
         "unavailable_attempts": [dict(fila) for fila in errores]
     })
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
