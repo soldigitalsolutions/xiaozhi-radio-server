@@ -3,67 +3,304 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Xiaozhi Radio — Panel de Administración</title>
+  <title>Xiaozhi Radio AI — Centro de Control</title>
   <style>
-    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --off: #ef4444; }
-    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
-    .container { max-width: 960px; margin: 0 auto; }
-    h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
-    p.sub { color: var(--muted); margin-top: 0; margin-bottom: 1.5rem; font-size: 0.9rem; }
-    .card { background: var(--card); border-radius: 12px; padding: 18px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; }
-    input { background: #0f172a; border: 1px solid #334155; color: var(--text); padding: 10px 12px; border-radius: 8px; font-size: 0.95rem; flex: 1; min-width: 180px; }
-    button { background: var(--accent); color: #0f172a; font-weight: 600; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 0.9rem; }
-    button:hover { opacity: 0.9; }
-    button.btn-ok { background: var(--ok); color: #052e16; }
-    button.btn-off { background: #f59e0b; color: #451a03; }
-    button.btn-del { background: var(--off); color: #fff; }
-    button.btn-edit { background: #64748b; color: #fff; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #334155; font-size: 0.9rem; }
-    th { color: var(--muted); font-weight: 600; }
-    .url-cell { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: monospace; font-size: 0.82rem; }
-    .badge { padding: 3px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
-    .badge-on { background: rgba(34,197,94,0.2); color: var(--ok); }
-    .badge-off { background: rgba(239,68,68,0.2); color: var(--off); }
+    :root {
+      --bg: #050814;
+      --card: rgba(15, 23, 42, 0.72);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --violet: #a855f7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --off: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 24px 16px 60px;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Luces de escenario entrecruzándose y destello metálico animado (100% GPU) */
+    .stage-lights {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+      background: radial-gradient(circle at 50% 0%, #0f172a 0%, #03050c 85%);
+    }
+
+    .beam {
+      position: absolute;
+      bottom: -15%;
+      width: 140vmax;
+      height: 140vmax;
+      transform-origin: bottom center;
+      filter: blur(42px);
+      opacity: 0.28;
+      mix-blend-mode: screen;
+    }
+
+    .beam-left {
+      left: -45%;
+      background: conic-gradient(from 165deg at 50% 100%, transparent 0deg, #38bdf8 14deg, #818cf8 24deg, transparent 38deg);
+      animation: sweepLeft 11s ease-in-out infinite alternate;
+    }
+
+    .beam-right {
+      right: -45%;
+      background: conic-gradient(from 165deg at 50% 100%, transparent 0deg, #c084fc 14deg, #22d3ee 24deg, transparent 38deg);
+      animation: sweepRight 13s ease-in-out infinite alternate;
+    }
+
+    .shimmer-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: radial-gradient(ellipse at center, black 35%, transparent 80%);
+    }
+
+    @keyframes sweepLeft {
+      0% { transform: rotate(-28deg); }
+      100% { transform: rotate(26deg); }
+    }
+
+    @keyframes sweepRight {
+      0% { transform: rotate(28deg); }
+      100% { transform: rotate(-26deg); }
+    }
+
+    .container { max-width: 1060px; margin: 0 auto; }
+
+    /* Cabecera Robot & Radio */
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 22px;
+      padding: 20px 24px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.75));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      box-shadow: 0 0 30px rgba(56, 189, 248, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(14px);
+    }
+
+    .hero-title { display: flex; align-items: center; gap: 14px; }
+    .bot-avatar {
+      width: 52px; height: 52px; border-radius: 14px;
+      background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
+      display: grid; place-items: center; font-size: 1.7rem;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.45);
+    }
+    h1 {
+      font-size: 1.45rem; margin: 0;
+      background: linear-gradient(90deg, #ffffff, #7dd3fc, #e9d5ff);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    p.sub { color: var(--muted); margin: 4px 0 0; font-size: 0.88rem; }
+
+    .live-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #86efac; padding: 6px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+    }
+    .pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--ok);
+      box-shadow: 0 0 8px var(--ok); animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.35); } }
+
+    /* Tarjetas Glassmorphism con brillo metálico */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 20px;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+    input {
+      background: rgba(2, 6, 23, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: var(--text);
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.94rem;
+      flex: 1;
+      min-width: 190px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+    }
+
+    button {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #fff;
+      font-weight: 600;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.88rem;
+      transition: transform 0.12s, filter 0.2s;
+      box-shadow: 0 2px 10px rgba(2, 132, 199, 0.3);
+    }
+    button:hover { filter: brightness(1.12); transform: translateY(-1px); }
+    button:active { transform: translateY(0); }
+
+    button.btn-play { background: linear-gradient(135deg, #10b981, #059669); box-shadow: 0 2px 10px rgba(16, 185, 129, 0.3); }
+    button.btn-stop { background: linear-gradient(135deg, #ec4899, #be185d); box-shadow: 0 2px 10px rgba(236, 72, 153, 0.35); }
+    button.btn-ok { background: linear-gradient(135deg, #22c55e, #15803d); }
+    button.btn-off { background: linear-gradient(135deg, #f59e0b, #b45309); }
+    button.btn-edit { background: linear-gradient(135deg, #64748b, #475569); }
+    button.btn-del { background: linear-gradient(135deg, #ef4444, #b91c1c); }
+
+    /* Barra de Reproductor Activo */
+    .player-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: linear-gradient(90deg, rgba(14, 165, 233, 0.18), rgba(168, 85, 247, 0.18));
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+    }
+
+    .eq-bars { display: inline-flex; align-items: flex-end; gap: 3px; height: 16px; margin-right: 8px; }
+    .eq-bars span {
+      width: 3px; background: var(--cyan); border-radius: 2px;
+      animation: eq 0.8s ease-in-out infinite alternate;
+    }
+    .eq-bars span:nth-child(2) { animation-delay: 0.2s; background: #a855f7; }
+    .eq-bars span:nth-child(3) { animation-delay: 0.4s; }
+    .eq-bars span:nth-child(4) { animation-delay: 0.15s; background: #22c55e; }
+    @keyframes eq { 0% { height: 4px; } 100% { height: 16px; } }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.14); font-size: 0.9rem; }
+    th { color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 0.76rem; letter-spacing: 0.05em; }
+    tr:hover td { background: rgba(255, 255, 255, 0.025); }
+
+    .url-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: monospace; font-size: 0.82rem; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.03em; }
+    .badge-on { background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
+    .badge-off { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+
     .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    #status-msg { margin-top: 10px; font-size: 0.9rem; color: var(--accent); }
+    #status-msg { margin-top: 10px; font-size: 0.88rem; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 12px; }
+    .stat-box { background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(148, 163, 184, 0.18); border-radius: 12px; padding: 14px; }
+    .stat-item { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.15); font-size: 0.88rem; }
+    .stat-item:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
+  <div class="stage-lights">
+    <div class="beam beam-left"></div>
+    <div class="beam beam-right"></div>
+    <div class="shimmer-grid"></div>
+  </div>
+
   <div class="container">
-    <h1>📻 Xiaozhi Radio — Gestor de Emisoras</h1>
-    <p class="sub">Persistencia en la nube (Turso) • Cambios en tiempo real sin reiniciar el servidor</p>
+    <div class="hero">
+      <div class="hero-title">
+        <div class="bot-avatar">🤖</div>
+        <div>
+          <h1>Xiaozhi Radio AI — Centro de Control</h1>
+          <p class="sub">Audio Relay ESP32-S3 • Persistencia Turso Cloud • Gestión en Tiempo Real</p>
+        </div>
+      </div>
+      <div class="live-pill">
+        <span class="pulse-dot"></span>
+        <span>TURSO CLOUD SYNC</span>
+      </div>
+    </div>
 
     <div class="card">
       <div class="row">
-        <input type="password" id="apiKeyInput" placeholder="Ingresa tu ADMIN_API_KEY..." />
-        <button onclick="cargarEmisoras()">Conectar y Cargar</button>
+        <input type="password" id="apiKeyInput" placeholder="Ingresa tu ADMIN_API_KEY para desbloquear..." />
+        <button onclick="cargarTodo()">🔐 Conectar y Cargar</button>
       </div>
       <div id="status-msg"></div>
     </div>
 
-    <div class="card" id="panel-crud" style="display:none;">
-      <h3 style="margin-top:0;">➕ Agregar Nueva Emisora</h3>
-      <div class="row">
-        <input type="text" id="newSlug" placeholder="Slug (ej: tropicana-barranquilla)" />
-        <input type="url" id="newUrl" placeholder="URL del stream (https://...)" />
-        <button onclick="agregarEmisora()">Agregar Emisora</button>
+    <div id="panel-crud" style="display:none;">
+      <div class="player-bar" id="playerBar">
+        <div style="display:flex; align-items:center;">
+          <div class="eq-bars"><span></span><span></span><span></span><span></span></div>
+          <span>Sintonizando en vivo: <strong id="nowPlayingSlug" style="color:#7dd3fc;"></strong></span>
+        </div>
+        <button class="btn-stop" onclick="detenerAudio()">⏹ Detener Audio</button>
+        <audio id="audioPreview" style="display:none;"></audio>
       </div>
 
-      <h3 style="margin-top:24px;">📋 Catálogo Completo (<span id="count-total">0</span>)</h3>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Emisora (Slug)</th>
-              <th>URL de Audio</th>
-              <th>Estado</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody id="stations-body"></tbody>
-        </table>
+      <div class="card">
+        <h3 style="margin-top:0;">➕ Agregar Nueva Emisora</h3>
+        <div class="row">
+          <input type="text" id="newSlug" placeholder="Slug sin espacios (ej: tropicana-barranquilla)" />
+          <input type="url" id="newUrl" placeholder="URL directa del stream (https://...)" />
+          <button onclick="agregarEmisora()">Guardar en Turso</button>
+        </div>
+
+        <h3 style="margin-top:26px;">📡 Catálogo de Emisoras (<span id="count-total">0</span>)</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Emisora (Slug)</th>
+                <th>URL de Origen</th>
+                <th>Estado</th>
+                <th>Controles</th>
+              </tr>
+            </thead>
+            <tbody id="stations-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h3 style="margin:0;">📊 Telemetría de Reproducción en Vivo</h3>
+          <button class="btn-edit" onclick="cargarEstadisticas()">🔄 Actualizar Métricas</button>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <strong style="color:#4ade80; font-size:0.85rem;">🔥 MÁS REPRODUCIDAS (PLAYING)</strong>
+            <div id="top-played-list" style="margin-top:8px; color:var(--muted); font-size:0.86rem;">Sin registros aún</div>
+          </div>
+          <div class="stat-box">
+            <strong style="color:#f87171; font-size:0.85rem;">⚠️ INTENTOS FALLIDOS / CAÍDAS</strong>
+            <div id="errors-list" style="margin-top:8px; color:var(--muted); font-size:0.86rem;">Sin fallos registrados</div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -73,14 +310,46 @@
     const savedKey = localStorage.getItem("xiaozhi_admin_key");
     if (savedKey) keyInput.value = savedKey;
 
+    let playingSlug = null;
+
     function getHeaders() {
       return { "Content-Type": "application/json", "X-API-Key": keyInput.value.trim() };
     }
 
     function setMsg(text, isError = false) {
       const el = document.getElementById("status-msg");
-      el.style.color = isError ? "#ef4444" : "#38bdf8";
+      el.style.color = isError ? "#f87171" : "#38bdf8";
       el.textContent = text;
+    }
+
+    function probarAudio(slug) {
+      const audio = document.getElementById("audioPreview");
+      const bar = document.getElementById("playerBar");
+      if (playingSlug === slug) {
+        detenerAudio();
+        return;
+      }
+      playingSlug = slug;
+      document.getElementById("nowPlayingSlug").textContent = slug;
+      bar.style.display = "flex";
+      audio.src = `/stream/${slug}?t=${Date.now()}`;
+      audio.play().catch(() => setMsg("No se pudo iniciar la reproducción en el navegador.", true));
+      cargarEmisoras();
+      setTimeout(cargarEstadisticas, 1500);
+    }
+
+    function detenerAudio() {
+      const audio = document.getElementById("audioPreview");
+      audio.pause();
+      audio.src = "";
+      playingSlug = null;
+      document.getElementById("playerBar").style.display = "none";
+      cargarEmisoras();
+    }
+
+    async function cargarTodo() {
+      await cargarEmisoras();
+      await cargarEstadisticas();
     }
 
     async function cargarEmisoras() {
@@ -91,11 +360,11 @@
       const res = await fetch("/admin/stations", { headers: getHeaders() });
       if (!res.ok) {
         document.getElementById("panel-crud").style.display = "none";
-        return setMsg("Clave inválida o no autorizada (401).", true);
+        return setMsg("❌ Clave inválida o no autorizada (401).", true);
       }
 
       const data = await res.json();
-      setMsg("✅ Conectado correctamente.");
+      setMsg("✅ Conectado a Turso Cloud. Cambios sincronizados automáticamente.");
       document.getElementById("panel-crud").style.display = "block";
       document.getElementById("count-total").textContent = data.stations.length;
 
@@ -103,12 +372,16 @@
       tbody.innerHTML = "";
       data.stations.forEach(st => {
         const activa = st.is_active === 1;
+        const isPlaying = playingSlug === st.slug;
         const tr = document.createElement("tr");
         tr.innerHTML = `
           <td><strong>${st.slug}</strong></td>
           <td class="url-cell" title="${st.stream_url}">${st.stream_url}</td>
           <td><span class="badge ${activa ? 'badge-on' : 'badge-off'}">${activa ? 'ACTIVA' : 'INACTIVA'}</span></td>
           <td class="actions">
+            <button class="${isPlaying ? 'btn-stop' : 'btn-play'}" onclick="probarAudio('${st.slug}')" ${!activa ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''}>
+              ${isPlaying ? '⏹ Parar' : '▶ Probar'}
+            </button>
             <button class="${activa ? 'btn-off' : 'btn-ok'}" onclick="toggleEstado('${st.slug}', ${activa ? 0 : 1})">
               ${activa ? 'Desactivar' : 'Activar'}
             </button>
@@ -118,6 +391,22 @@
         `;
         tbody.appendChild(tr);
       });
+    }
+
+    async function cargarEstadisticas() {
+      const res = await fetch("/stats");
+      if (!res.ok) return;
+      const data = await res.json();
+
+      const topEl = document.getElementById("top-played-list");
+      topEl.innerHTML = data.top_played.length
+        ? data.top_played.map(i => `<div class="stat-item"><span>${i.station_slug}</span><strong>${i.reproducciones} plays</strong></div>`).join("")
+        : "Sin reproducciones registradas aún";
+
+      const errEl = document.getElementById("errors-list");
+      errEl.innerHTML = data.unavailable_attempts.length
+        ? data.unavailable_attempts.map(i => `<div class="stat-item"><span>${i.station_slug}</span><strong>${i.intentos_fallidos} fallos</strong></div>`).join("")
+        : "Sin fallos registrados";
     }
 
     async function agregarEmisora() {
@@ -162,7 +451,7 @@
       cargarEmisoras();
     }
 
-    if (savedKey) cargarEmisoras();
+    if (savedKey) cargarTodo();
   </script>
 </body>
 </html>
