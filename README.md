@@ -1,102 +1,37 @@
-# Xiaozhi Radio Relay Server (ESP32-S3)
+# 📻 Xiaozhi Radio AI — Relay Server
 
-![Python](https://img.shields.io/badge/Python-3.10-3776AB?style=flat&logo=python&logoColor=white)
-![Flask](https://img.shields.io/badge/Flask-Gunicorn-000000?style=flat&logo=flask&logoColor=white)
-![FFmpeg](https://img.shields.io/badge/Audio-FFmpeg%20%7C%20Opus-007808?style=flat&logo=ffmpeg&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Project-FF5E5B?style=flat&logo=ko-fi&logoColor=white)](https://ko-fi.com/soldigitalsolutions)
+Servidor relay y transcodificador de radio en tiempo real diseñado para robots basados en **ESP32-S3** y clientes web. Convierte transmisiones estándar (AAC/MP3) a **Ogg/Opus (48 kbps, mono)** al vuelo mediante `FFmpeg`, con gestión dinámica de emisoras y persistencia en la nube.
 
-🌐 **Language / Idioma:** [English](#english) | [Español](#español)
+## 🚀 Arquitectura y Stack Tecnológico
 
----
+* **Backend & Streaming:** Python, Flask, Gunicorn y `FFmpeg`.
+* **Persistencia en la Nube:** Adaptador dual (`database.py`) conectado a **Turso (libSQL)** vía API HTTP v2 en producción, y **SQLite** aislado para pruebas locales.
+* **Panel Administrativo (`/admin`):** Interfaz web protegida mediante encabezado `X-API-Key` para crear, editar URLs, activar/desactivar, eliminar y probar emisoras en vivo sin redesplegar el servidor.
+* **Observabilidad (`/stats`):** Registro de reproducciones e intentos fallidos (`play_logs`) con métricas agregadas en tiempo real.
+* **Despliegue y CI/CD:** Contenedor **Docker** desplegado en **Render** con *pipeline* de pruebas automatizadas (`pytest`) en **GitHub Actions**.
 
-## English
+## 🔌 Endpoints Principales
 
-Real-time audio proxy and transcoding server designed to expand the multimedia capabilities of the **Xiaozhi AI** firmware on **ESP32-S3** boards.
+| Método | Ruta | Acceso | Descripción |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Público | Estado del servidor y conteo de emisoras activas. |
+| `GET` | `/stations` | Público | Lista en JSON de los `slugs` de emisoras activas. |
+| `GET` | `/stream/<radio_id>` | Público | Flujo de audio transcodificado en tiempo real (`audio/ogg`). |
+| `GET` | `/stats` | Público | Ranking de emisoras reproducidas y registros de fallos. |
+| `GET` | `/admin` | Interfaz Web | Centro de control visual para administración y prueba de audio. |
+| `GET` | `/admin/stations` | `X-API-Key` | Catálogo completo (activas e inactivas) con sus URLs de origen. |
+| `POST` | `/stations` | `X-API-Key` | Agrega una nueva emisora a la base de datos. |
+| `PUT` | `/stations/<radio_id>` | `X-API-Key` | Actualiza la URL o el estado (`is_active`) de una emisora. |
+| `DELETE` | `/stations/<radio_id>` | `X-API-Key` | Elimina permanentemente una emisora. |
 
-### What problem does it solve?
+## ⚙️ Variables de Entorno
 
-Internet radio stations broadcast in multiple formats, codecs, and containers (`AAC`, `MP3`, `HTTP/HTTPS` redirects) that exceed the native decoding capabilities or available memory of the **ESP32-S3**.
+Para ejecutar en producción (Render) o localmente mediante un archivo `.env` (ignorado por Git):
 
-This server ingests any live audio stream and transcodes it on the fly using **FFmpeg** into **Ogg/Opus (48 kbps, mono)**, delivering a lightweight, uniform, and stable stream ready to play directly on the device.
+    TURSO_DATABASE_URL=libsql://tu-base-de-datos.turso.io
+    TURSO_AUTH_TOKEN=tu-token-de-acceso
+    ADMIN_API_KEY=tu-clave-maestra-admin
 
-### Architecture & Tech Stack
+## 🧪 Pruebas Automatizadas (QA)
 
-- **Backend:** Python 3.10 + Flask + Gunicorn
-- **Audio Processing:** FFmpeg (`libopus`)
-- **Container:** Docker (`python:3.10-slim`)
-- **Deployment:** Render
-
-### Available Endpoints
-
-| Method | Route | Description |
-| :--- | :--- | :--- |
-| `GET` | `/` | Health check endpoint to verify the server is running (also used for keep-alive monitoring). |
-| `GET` | `/stream/<radio_id>` | Starts live Ogg/Opus transcoding for the station configured in `app.py`. |
-
-### Deployment & Performance Notes (Render)
-
-- **Free Tier:** The service spins down after 15 minutes of inactivity to save resources, causing an initial delay (*cold start* of ~30–50 seconds) when turning on the radio for the first time. *(Tip: You can mitigate this by setting up an HTTP ping every 10 minutes to the root `/` route using free services like cron-job.org or UptimeRobot).*
-- **Dedicated Instance / Paid Plan:** Keeps the container running continuously without spin-downs, achieving instant playback and smoother station switching.
-
-### Related Projects
-
-- **[xiaozhi-esp32-robot](https://github.com/soldigitalsolutions/xiaozhi-esp32-robot):** Companion DIY robotics hardware and C++ firmware integration using ESP32-S3.
-
-### Project Support, Contact & License
-
-This public instance is currently maintained on free infrastructure and independent development. If you found this server useful for your **ESP32-S3** setup or want to support the ongoing development of open-source AI, Python, and robotics tools:
-
-[![Support on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/soldigitalsolutions)
-
-- **Support Page (Ko-fi):** [ko-fi.com/soldigitalsolutions](https://ko-fi.com/soldigitalsolutions)
-- **Direct Contact / AI Token Sponsorship (OpenRouter / Claude):** `soldigitalsolutions@gmail.com`
-- **Developed by:** [Sol Digital Solutions by EPamar](https://github.com/soldigitalsolutions)
-- **License:** Distributed under the [MIT License](LICENSE).
-
----
-
-## Español
-
-Servidor proxy y transcodificador de audio en tiempo real diseñado para expandir las capacidades multimedia del firmware **Xiaozhi AI** en placas **ESP32-S3**.
-
-### ¿Qué problema resuelve?
-
-Las emisoras de radio por internet transmiten en múltiples formatos, códecs y contenedores (`AAC`, `MP3`, redirecciones `HTTP/HTTPS`) que superan la capacidad de decodificación nativa o la memoria disponible del **ESP32-S3**.
-
-Este servidor recibe cualquier flujo de audio en vivo y lo transcodifica al vuelo mediante **FFmpeg** a **Ogg/Opus (48 kbps, mono)**, entregando un stream ligero, uniforme y estable listo para reproducirse directamente en el dispositivo.
-
-### Arquitectura y Tecnologías
-
-- **Backend:** Python 3.10 + Flask + Gunicorn
-- **Procesamiento de audio:** FFmpeg (`libopus`)
-- **Contenedor:** Docker (`python:3.10-slim`)
-- **Despliegue:** Render
-
-### Endpoints Disponibles
-
-| Método | Ruta | Descripción |
-| :--- | :--- | :--- |
-| `GET` | `/` | Verifica que el servidor esté activo (utilizado también para monitoreo *keep-alive*). |
-| `GET` | `/stream/<radio_id>` | Inicia la transcodificación en vivo a Ogg/Opus de la emisora configurada en `app.py`. |
-
-### Notas de Despliegue y Rendimiento (Render)
-
-- **Plan Gratuito (Free Tier):** El servicio entra en suspensión tras 15 minutos de inactividad para ahorrar recursos, lo que genera un retraso inicial (*cold start* de ~30–50 segundos) al encender la radio por primera vez. *(Tip: Puedes mitigar esto configurando un ping HTTP cada 10 minutos a la ruta raíz `/` mediante servicios gratuitos como cron-job.org o UptimeRobot).*
-- **Instancia Dedicada / Plan de Pago:** Permite mantener el contenedor activo de forma continua sin suspensiones, logrando una reproducción instantánea y mayor fluidez en el cambio de emisoras.
-
-### Proyectos Relacionados
-
-- **[xiaozhi-esp32-robot](https://github.com/soldigitalsolutions/xiaozhi-esp32-robot):** Hardware de robótica DIY e integración de firmware en C++ utilizando ESP32-S3.
-
-### Apoyo al Proyecto, Contacto y Licencia
-
-Actualmente esta instancia pública se mantiene sobre infraestructura gratuita y desarrollo independiente. Si este servidor te resultó útil para tu placa **ESP32-S3** o quieres apoyar el desarrollo continuo de herramientas abiertas con IA, Python y robótica:
-
-[![Apoya en Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/soldigitalsolutions)
-
-- **Página de apoyo (Ko-fi):** [ko-fi.com/soldigitalsolutions](https://ko-fi.com/soldigitalsolutions)
-- **Contacto directo / Patrocinio de tokens de IA (OpenRouter / Claude):** `soldigitalsolutions@gmail.com`
-- **Desarrollado por:** [Sol Digital Solutions by EPamar](https://github.com/soldigitalsolutions)
-- **Licencia:** Distribuido bajo la [Licencia MIT](LICENSE).
+    pytest -v
